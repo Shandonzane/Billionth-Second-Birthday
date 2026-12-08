@@ -14,8 +14,8 @@ Open the link above, open `index.html` in any modern browser, or host your own c
 
 ## Features
 
-- Birth date, optional birth time, and birth time zone, with each zone's historical daylight saving rules applied
-- Shows the billionth-second moment in any time zone, with a live countdown
+- Birth date and optional birth time. Your time zone is detected automatically; if you were born somewhere else, pick it from a short list of familiar zones. Past daylight saving changes are handled.
+- Shows the billionth-second moment in your current time zone, with a live countdown
 - Five poster themes: Midnight, Sunrise, Ocean, Bloom, Mono
 - Download a 1080×1350 PNG, or use your phone's share sheet
 

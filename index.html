@@ -11,16 +11,18 @@
 <style>
   :root { --bg:#0B1026; --panel:#141a3a; --fg:#F4F1EA; --muted:#A9AECB; --accent:#FFB347; --line:rgba(244,241,234,.18); }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin:0; background:var(--bg); color:var(--fg); font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; line-height:1.5; }
   main { max-width:1120px; margin:0 auto; padding:32px 20px 64px; display:flex; flex-wrap:wrap; gap:32px; }
   header { max-width:1120px; margin:0 auto; padding:32px 20px 0; }
   h1 { margin:0 0 6px; font-size:clamp(28px,4vw,40px); letter-spacing:-.02em; }
   header p { margin:0; color:var(--muted); }
-  form { flex:1 1 340px; display:flex; flex-direction:column; gap:18px; background:var(--panel); padding:24px; border-radius:16px; align-self:flex-start; }
+  form { min-width:0; flex:1 1 340px; display:flex; flex-direction:column; gap:18px; background:var(--panel); padding:24px; border-radius:16px; align-self:flex-start; }
   .preview { flex:999 1 420px; min-width:0; display:flex; flex-direction:column; gap:16px; }
   label { display:flex; flex-direction:column; gap:6px; font-weight:600; font-size:14px; }
   .hint { font-weight:400; color:var(--muted); font-size:13px; }
-  input, select { font:inherit; font-weight:400; padding:12px; border-radius:10px; border:1px solid var(--line); background:#0d1230; color:var(--fg); min-height:44px; }
+  input, select { font:inherit; font-weight:400; padding:12px; border-radius:10px; border:1px solid var(--line); background:#0d1230; color:var(--fg); min-height:44px; width:100%; max-width:100%; }
+  .check input { width:20px; }
   input:focus, select:focus, button:focus { outline:3px solid var(--accent); outline-offset:2px; }
   .row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
   .check { flex-direction:row; align-items:center; gap:10px; font-weight:500; }
@@ -61,11 +63,10 @@
         <input id="time" type="time" autocomplete="off">
       </label>
     </div>
-    <label>Time zone where you were born
+    <label class="check"><input id="sameTz" type="checkbox" checked> I was born in the time zone I'm in now</label>
+    <p class="hint" id="tzNote" style="margin:-10px 0 0"></p>
+    <label id="birthTzWrap" hidden>Where were you born?
       <select id="birthTz"></select>
-    </label>
-    <label>Show the moment in this time zone
-      <select id="showTz"></select>
     </label>
     <label class="check"><input id="showDob" type="checkbox"> Print my birth date on the poster</label>
     <fieldset>
@@ -105,24 +106,71 @@
   let theme = "midnight";
 
   const $ = (id) => document.getElementById(id);
-  const els = { name: $("name"), date: $("date"), time: $("time"), birthTz: $("birthTz"), showTz: $("showTz"),
+  const els = { name: $("name"), date: $("date"), time: $("time"), birthTz: $("birthTz"), sameTz: $("sameTz"), birthTzWrap: $("birthTzWrap"), tzNote: $("tzNote"),
     showDob: $("showDob"), themes: $("themes"), result: $("result"), canvas: $("poster"), error: $("error"),
     download: $("download"), share: $("share"), form: $("form") };
 
   // ---------- Time zones ----------
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  let zones = [];
-  try { zones = Intl.supportedValuesOf("timeZone"); } catch (_) { zones = []; }
-  if (!zones.includes(localTz)) zones.unshift(localTz);
-  if (!zones.includes("UTC")) zones.push("UTC");
-  for (const sel of [els.birthTz, els.showTz]) {
-    for (const z of zones) {
-      const o = document.createElement("option");
-      o.value = z; o.textContent = z.replace(/_/g, " ");
-      if (z === localTz) o.selected = true;
-      sel.appendChild(o);
-    }
+  // A short list of familiar zones. Each uses a city's rules, so past daylight saving changes are handled.
+  const ZONE_GROUPS = [
+    ["United States & Canada", [
+      ["America/New_York", "Eastern Time"], ["America/Chicago", "Central Time"], ["America/Denver", "Mountain Time"],
+      ["America/Phoenix", "Arizona"], ["America/Los_Angeles", "Pacific Time"], ["America/Anchorage", "Alaska"],
+      ["Pacific/Honolulu", "Hawaii"], ["America/Halifax", "Atlantic Time"], ["America/St_Johns", "Newfoundland"],
+      ["America/Puerto_Rico", "Puerto Rico"]]],
+    ["Mexico, Central & South America", [
+      ["America/Mexico_City", "Mexico City"], ["America/Guatemala", "Central America"], ["America/Bogota", "Colombia & Peru"],
+      ["America/Caracas", "Venezuela"], ["America/Santiago", "Chile"], ["America/Argentina/Buenos_Aires", "Argentina"],
+      ["America/Sao_Paulo", "Brazil (São Paulo)"]]],
+    ["Europe", [
+      ["Europe/London", "UK & Ireland"], ["Europe/Lisbon", "Portugal"], ["Europe/Paris", "Central Europe (Paris, Berlin, Rome, Madrid)"],
+      ["Europe/Athens", "Eastern Europe (Athens, Kyiv)"], ["Europe/Istanbul", "Turkey"], ["Europe/Moscow", "Moscow"]]],
+    ["Africa & Middle East", [
+      ["Africa/Lagos", "West Africa (Lagos)"], ["Africa/Cairo", "Egypt"], ["Africa/Johannesburg", "South Africa"],
+      ["Africa/Nairobi", "East Africa (Nairobi)"], ["Asia/Riyadh", "Saudi Arabia"], ["Asia/Dubai", "UAE"]]],
+    ["Asia", [
+      ["Asia/Karachi", "Pakistan"], ["Asia/Kolkata", "India"], ["Asia/Dhaka", "Bangladesh"], ["Asia/Bangkok", "Thailand & Vietnam"],
+      ["Asia/Jakarta", "Indonesia (Jakarta)"], ["Asia/Shanghai", "China"], ["Asia/Hong_Kong", "Hong Kong"],
+      ["Asia/Singapore", "Singapore & Malaysia"], ["Asia/Manila", "Philippines"], ["Asia/Seoul", "South Korea"], ["Asia/Tokyo", "Japan"]]],
+    ["Australia & Pacific", [
+      ["Australia/Perth", "Perth"], ["Australia/Adelaide", "Adelaide"], ["Australia/Brisbane", "Brisbane"],
+      ["Australia/Sydney", "Sydney & Melbourne"], ["Pacific/Auckland", "New Zealand"]]],
+  ];
+
+  function friendlyName(tz) {
+    for (const [, list] of ZONE_GROUPS) for (const [id, name] of list) if (id === tz) return name;
+    try {
+      const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longGeneric" }).formatToParts(new Date());
+      const n = p.find((x) => x.type === "timeZoneName");
+      if (n) return n.value;
+    } catch (_) {}
+    return tz.split("/").pop().replace(/_/g, " ");
   }
+
+  const localName = friendlyName(localTz);
+  const knownLocal = ZONE_GROUPS.some(([, l]) => l.some(([id]) => id === localTz));
+  if (!knownLocal) {
+    const o = document.createElement("option");
+    o.value = localTz; o.textContent = "Where I am now (" + localName + ")";
+    els.birthTz.appendChild(o);
+  }
+  for (const [group, list] of ZONE_GROUPS) {
+    const og = document.createElement("optgroup");
+    og.label = group;
+    for (const [id, name] of list) {
+      const o = document.createElement("option");
+      o.value = id; o.textContent = name;
+      og.appendChild(o);
+    }
+    els.birthTz.appendChild(og);
+  }
+  els.birthTz.value = localTz;
+  els.tzNote.textContent = "Your time zone: " + localName + ". Results are shown in this zone.";
+  els.sameTz.addEventListener("change", () => {
+    els.birthTzWrap.hidden = els.sameTz.checked;
+    if (els.sameTz.checked) els.birthTz.value = localTz;
+  });
 
   // Offset (ms) of a time zone at a given instant: local wall time minus UTC.
   function tzOffset(ts, tz) {
@@ -164,10 +212,10 @@
     const [y, mo, d] = v.split("-").map(Number);
     const hasTime = /^\d{2}:\d{2}/.test(els.time.value);
     const [h, mi] = hasTime ? els.time.value.split(":").map(Number) : [12, 0];
-    const birth = zonedToUtc(y, mo, d, h, mi, els.birthTz.value);
+    const birth = zonedToUtc(y, mo, d, h, mi, els.sameTz.checked ? localTz : els.birthTz.value);
     if (!isFinite(birth)) return null;
     if (birth > Date.now()) return { error: "That birth date is in the future." };
-    return { y, mo, d, hasTime, birth, billion: birth + BILLION_MS, tz: els.showTz.value };
+    return { y, mo, d, hasTime, birth, billion: birth + BILLION_MS, tz: localTz };
   }
 
   // ---------- Poster drawing ----------
@@ -297,7 +345,7 @@
   }
 
   els.form.addEventListener("submit", (e) => e.preventDefault()); // never put the birthday in the URL
-  for (const el of [els.name, els.date, els.time, els.birthTz, els.showTz, els.showDob]) {
+  for (const el of [els.name, els.date, els.time, els.birthTz, els.sameTz, els.showDob]) {
     el.addEventListener("input", update);
     el.addEventListener("change", update);
   }
