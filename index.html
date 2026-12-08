@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Privacy: this policy blocks every network request (no fonts, scripts, analytics or uploads).
+     Everything runs in your browser; nothing is stored or sent anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Billionth Second Birthday Poster</title>
+<style>
+  :root { --bg:#0B1026; --panel:#141a3a; --fg:#F4F1EA; --muted:#A9AECB; --accent:#FFB347; --line:rgba(244,241,234,.18); }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; line-height:1.5; }
+  main { max-width:1120px; margin:0 auto; padding:32px 20px 64px; display:flex; flex-wrap:wrap; gap:32px; }
+  header { max-width:1120px; margin:0 auto; padding:32px 20px 0; }
+  h1 { margin:0 0 6px; font-size:clamp(28px,4vw,40px); letter-spacing:-.02em; }
+  header p { margin:0; color:var(--muted); }
+  form { flex:1 1 340px; display:flex; flex-direction:column; gap:18px; background:var(--panel); padding:24px; border-radius:16px; align-self:flex-start; }
+  .preview { flex:999 1 420px; min-width:0; display:flex; flex-direction:column; gap:16px; }
+  label { display:flex; flex-direction:column; gap:6px; font-weight:600; font-size:14px; }
+  .hint { font-weight:400; color:var(--muted); font-size:13px; }
+  input, select { font:inherit; font-weight:400; padding:12px; border-radius:10px; border:1px solid var(--line); background:#0d1230; color:var(--fg); min-height:44px; }
+  input:focus, select:focus, button:focus { outline:3px solid var(--accent); outline-offset:2px; }
+  .row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .check { flex-direction:row; align-items:center; gap:10px; font-weight:500; }
+  .check input { min-height:auto; width:20px; height:20px; }
+  fieldset { border:0; padding:0; margin:0; }
+  legend { font-weight:600; font-size:14px; margin-bottom:8px; }
+  .themes { display:flex; flex-wrap:wrap; gap:8px; }
+  .themes button { min-height:44px; padding:8px 14px; border-radius:999px; border:2px solid var(--line); background:transparent; color:var(--fg); font:inherit; font-size:14px; cursor:pointer; display:flex; align-items:center; gap:8px; }
+  .themes button[aria-pressed="true"] { border-color:var(--accent); }
+  .swatch { width:16px; height:16px; border-radius:50%; display:inline-block; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; }
+  .actions button { min-height:44px; padding:10px 18px; border-radius:10px; border:0; font:inherit; font-weight:600; cursor:pointer; }
+  .primary { background:var(--accent); color:#1a1300; }
+  .secondary { background:transparent; color:var(--fg); border:1px solid var(--line) !important; }
+  canvas { width:100%; height:auto; border-radius:12px; display:block; background:#000; }
+  .result { background:var(--panel); border-radius:16px; padding:20px; }
+  .result strong { font-size:20px; display:block; }
+  .result p { margin:4px 0 0; color:var(--muted); }
+  .privacy { font-size:13px; color:var(--muted); border-top:1px solid var(--line); padding-top:14px; margin:0; }
+  .error { color:#ffb4b4; font-size:14px; margin:0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>When do you turn 1,000,000,000 seconds old?</h1>
+  <p>Enter your birthday and get a poster to share. It happens at about 31 years, 8 months old.</p>
+</header>
+<main>
+  <form id="form" autocomplete="off" novalidate>
+    <label>Name on the poster <span class="hint">Optional. A first name or nickname is plenty.</span>
+      <input id="name" type="text" maxlength="28" placeholder="e.g. Sam" autocomplete="off">
+    </label>
+    <div class="row">
+      <label>Birth date
+        <input id="date" type="date" required min="1900-01-01" autocomplete="off">
+      </label>
+      <label>Birth time <span class="hint">Optional</span>
+        <input id="time" type="time" autocomplete="off">
+      </label>
+    </div>
+    <label>Time zone where you were born
+      <select id="birthTz"></select>
+    </label>
+    <label>Show the moment in this time zone
+      <select id="showTz"></select>
+    </label>
+    <label class="check"><input id="showDob" type="checkbox"> Print my birth date on the poster</label>
+    <fieldset>
+      <legend>Theme</legend>
+      <div class="themes" id="themes"></div>
+    </fieldset>
+    <p class="error" id="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" class="primary" id="download">Download poster</button>
+      <button type="button" class="secondary" id="share" hidden>Share</button>
+    </div>
+    <p class="privacy">Private by design: this page makes no network requests and saves nothing — no cookies, no storage, no analytics. Your birthday never leaves your device. Closing the tab erases it.</p>
+  </form>
+
+  <section class="preview" aria-live="polite">
+    <div class="result" id="result"><strong>Enter your birth date to begin.</strong></div>
+    <canvas id="poster" width="1080" height="1350" role="img" aria-label="Poster preview"></canvas>
+  </section>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  // Nothing in this script writes to localStorage, sessionStorage, cookies, IndexedDB or the URL,
+  // and the Content-Security-Policy above blocks all network access.
+
+  const BILLION_MS = 1e9 * 1000;
+  const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+
+  const THEMES = {
+    midnight: { label: "Midnight", bg: "#0B1026", fg: "#FFFFFF", muted: "#C9CCE0", accent: "#FFB347", line: "rgba(244,241,234,0.22)" },
+    sunrise:  { label: "Sunrise",  bg: "#FFF4E6", fg: "#2B1A0E", muted: "#6B5442", accent: "#E8590C", line: "rgba(43,26,14,0.2)" },
+    ocean:    { label: "Ocean",    bg: "#062A33", fg: "#FFFFFF", muted: "#B5D7DE", accent: "#5EEAD4", line: "rgba(255,255,255,0.22)" },
+    bloom:    { label: "Bloom",    bg: "#FDE7F0", fg: "#3A0F24", muted: "#7A4560", accent: "#D6336C", line: "rgba(58,15,36,0.2)" },
+    mono:     { label: "Mono",     bg: "#111111", fg: "#FFFFFF", muted: "#BDBDBD", accent: "#FFFFFF", line: "rgba(255,255,255,0.25)" },
+  };
+  let theme = "midnight";
+
+  const $ = (id) => document.getElementById(id);
+  const els = { name: $("name"), date: $("date"), time: $("time"), birthTz: $("birthTz"), showTz: $("showTz"),
+    showDob: $("showDob"), themes: $("themes"), result: $("result"), canvas: $("poster"), error: $("error"),
+    download: $("download"), share: $("share"), form: $("form") };
+
+  // ---------- Time zones ----------
+  const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  let zones = [];
+  try { zones = Intl.supportedValuesOf("timeZone"); } catch (_) { zones = []; }
+  if (!zones.includes(localTz)) zones.unshift(localTz);
+  if (!zones.includes("UTC")) zones.push("UTC");
+  for (const sel of [els.birthTz, els.showTz]) {
+    for (const z of zones) {
+      const o = document.createElement("option");
+      o.value = z; o.textContent = z.replace(/_/g, " ");
+      if (z === localTz) o.selected = true;
+      sel.appendChild(o);
+    }
+  }
+
+  // Offset (ms) of a time zone at a given instant: local wall time minus UTC.
+  function tzOffset(ts, tz) {
+    const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const p = {};
+    for (const { type, value } of f.formatToParts(new Date(ts))) p[type] = value;
+    const hour = p.hour === "24" ? 0 : +p.hour;
+    const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, hour, +p.minute, +p.second);
+    return asUtc - Math.floor(ts / 1000) * 1000;
+  }
+
+  // Convert a wall-clock time in a time zone (with that day's daylight saving rules) to a UTC timestamp.
+  function zonedToUtc(y, mo, d, h, mi, tz) {
+    const wall = Date.UTC(y, mo - 1, d, h, mi);
+    let ts = wall - tzOffset(wall, tz);
+    ts = wall - tzOffset(ts, tz);
+    return ts;
+  }
+
+  // ---------- Formatting ----------
+  const fmtDate = (ts, tz) => new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(ts);
+  const fmtTime = (ts, tz) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(ts);
+  const fmtShortDate = (y, m, d) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" }).format(Date.UTC(y, m - 1, d));
+
+  function countdown(ms) {
+    const s = Math.floor(Math.abs(ms) / 1000);
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    const parts = [];
+    if (d) parts.push(d.toLocaleString("en-US") + (d === 1 ? " day" : " days"));
+    parts.push(h + "h", m + "m", sec + "s");
+    return parts.join(" ");
+  }
+
+  // ---------- Calculation ----------
+  function compute() {
+    const v = els.date.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+    const [y, mo, d] = v.split("-").map(Number);
+    const hasTime = /^\d{2}:\d{2}/.test(els.time.value);
+    const [h, mi] = hasTime ? els.time.value.split(":").map(Number) : [12, 0];
+    const birth = zonedToUtc(y, mo, d, h, mi, els.birthTz.value);
+    if (!isFinite(birth)) return null;
+    if (birth > Date.now()) return { error: "That birth date is in the future." };
+    return { y, mo, d, hasTime, birth, billion: birth + BILLION_MS, tz: els.showTz.value };
+  }
+
+  // ---------- Poster drawing ----------
+  const ctx = els.canvas.getContext("2d");
+  const W = 1080, H = 1350, PAD = 96;
+
+  function fitFont(text, weight, maxSize, maxWidth) {
+    let size = maxSize;
+    do { ctx.font = `${weight} ${size}px ${FONT}`; size -= 2; } while (ctx.measureText(text).width > maxWidth && size > 20);
+    return size + 2;
+  }
+
+  function drawPoster(r) {
+    const t = THEMES[theme];
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = t.bg; ctx.fillRect(0, 0, W, H);
+
+    // Sun-and-rings decoration, top right
+    ctx.save();
+    ctx.lineWidth = 3;
+    for (const [rad, alpha] of [[360, 0.22], [260, 0.38]]) {
+      ctx.globalAlpha = alpha; ctx.strokeStyle = t.accent;
+      ctx.beginPath(); ctx.arc(W + 20, -20, rad, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1; ctx.fillStyle = t.accent;
+    ctx.beginPath(); ctx.arc(W + 20, -20, 160, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    ctx.textBaseline = "alphabetic";
+    const maxW = W - PAD * 2;
+    const passed = r && r.billion <= Date.now();
+    const name = (els.name.value || "").trim();
+
+    // Eyebrow
+    ctx.fillStyle = t.accent;
+    ctx.font = `600 26px ${FONT}`;
+    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = "4px";
+    ctx.fillText("A ONCE-IN-A-LIFETIME BIRTHDAY", PAD, PAD + 26);
+    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = "0px";
+
+    // Lead-in
+    const lead = name ? `${name} ${passed ? "turned" : "is turning"}` : (passed ? "I turned" : "I'm turning");
+    ctx.fillStyle = t.muted;
+    fitFont(lead, 500, 44, maxW);
+    ctx.fillText(lead, PAD, PAD + 100);
+
+    // Big number
+    ctx.fillStyle = t.fg;
+    const bigSize = fitFont("1,000,000,000", 800, 140, maxW);
+    let yPos = 520;
+    ctx.fillText("1,000,000,000", PAD, yPos);
+    ctx.fillStyle = t.accent;
+    fitFont("seconds old", 600, 100, maxW);
+    yPos += Math.round(bigSize * 0.2) + 100;
+    ctx.fillText("seconds old", PAD, yPos);
+
+    // Divider + date
+    yPos += 90;
+    ctx.fillStyle = t.accent; ctx.fillRect(PAD, yPos, 120, 3);
+    const dateLine = r ? fmtDate(r.billion, r.tz) : "Enter your birthday";
+    const timeLine = r ? "at " + fmtTime(r.billion, r.tz) + (r.hasTime ? "" : " (± 12 hours)") : "to see your date";
+    ctx.fillStyle = t.fg;
+    const dSize = fitFont(dateLine, 700, 60, maxW);
+    yPos += 40 + dSize;
+    ctx.fillText(dateLine, PAD, yPos);
+    ctx.fillStyle = t.muted;
+    const tSize = fitFont(timeLine, 500, 42, maxW);
+    yPos += 20 + tSize;
+    ctx.fillText(timeLine, PAD, yPos);
+
+    // Footer stats
+    const footY = H - PAD - 70;
+    ctx.fillStyle = t.line; ctx.fillRect(PAD, footY - 40, maxW, 2);
+    const stats = [];
+    if (r && els.showDob.checked) stats.push(["BORN", fmtShortDate(r.y, r.mo, r.d)]);
+    stats.push(["THAT'S", "11,574 days"]);
+    stats.push(["OR ABOUT", "31 yrs, 8 mos"]);
+    const colW = maxW / stats.length;
+    stats.forEach(([k, val], i) => {
+      const x = PAD + i * colW;
+      ctx.fillStyle = t.muted; ctx.font = `600 20px ${FONT}`;
+      ctx.fillText(k, x, footY);
+      ctx.fillStyle = t.fg; fitFont(val, 500, 32, colW - 24);
+      ctx.fillText(val, x, footY + 46);
+    });
+  }
+
+  // ---------- UI ----------
+  let current = null;
+
+  function update() {
+    els.error.textContent = "";
+    const r = compute();
+    if (r && r.error) { els.error.textContent = r.error; current = null; }
+    else current = r;
+    renderResult();
+    drawPoster(current);
+  }
+
+  function renderResult() {
+    if (!current) { els.result.innerHTML = "<strong>Enter your birth date to begin.</strong>"; return; }
+    const diff = current.billion - Date.now();
+    const when = `${fmtDate(current.billion, current.tz)} at ${fmtTime(current.billion, current.tz)}`;
+    const strong = document.createElement("strong");
+    const p = document.createElement("p");
+    strong.textContent = when;
+    p.textContent = (diff > 0 ? "Coming up in " + countdown(diff) : "That was " + countdown(diff) + " ago")
+      + (current.hasTime ? "." : ". Add your birth time for the exact minute.");
+    els.result.replaceChildren(strong, p);
+  }
+
+  for (const [key, t] of Object.entries(THEMES)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(key === theme));
+    const sw = document.createElement("span");
+    sw.className = "swatch";
+    sw.style.background = `linear-gradient(135deg, ${t.bg} 50%, ${t.accent} 50%)`;
+    sw.style.border = "1px solid rgba(255,255,255,.4)";
+    b.append(sw, document.createTextNode(t.label));
+    b.addEventListener("click", () => {
+      theme = key;
+      for (const other of els.themes.children) other.setAttribute("aria-pressed", String(other === b));
+      drawPoster(current);
+    });
+    els.themes.appendChild(b);
+  }
+
+  els.form.addEventListener("submit", (e) => e.preventDefault()); // never put the birthday in the URL
+  for (const el of [els.name, els.date, els.time, els.birthTz, els.showTz, els.showDob]) {
+    el.addEventListener("input", update);
+    el.addEventListener("change", update);
+  }
+  setInterval(() => { if (current) renderResult(); }, 1000);
+
+  function posterBlob() {
+    return new Promise((res) => els.canvas.toBlob(res, "image/png"));
+  }
+
+  els.download.addEventListener("click", async () => {
+    if (!current) { els.error.textContent = "Enter your birth date first."; return; }
+    const blob = await posterBlob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "billionth-second-poster.png";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  // Native share sheet on phones (the poster goes only to the app you pick).
+  if (navigator.canShare && navigator.canShare({ files: [new File([""], "x.png", { type: "image/png" })] })) {
+    els.share.hidden = false;
+    els.share.addEventListener("click", async () => {
+      if (!current) { els.error.textContent = "Enter your birth date first."; return; }
+      const file = new File([await posterBlob()], "billionth-second-poster.png", { type: "image/png" });
+      try { await navigator.share({ files: [file], title: "My billionth second" }); } catch (_) {}
+    });
+  }
+
+  update();
+})();
+</script>
+</body>
+</html>
