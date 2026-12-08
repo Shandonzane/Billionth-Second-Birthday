@@ -16,7 +16,10 @@ Open the link above, open `index.html` in any modern browser, or host your own c
 
 - Birth date and optional birth time. Your time zone is detected automatically; if you were born somewhere else, pick it from a short list of familiar zones. Past daylight saving changes are handled.
 - Shows the billionth-second moment in your current time zone, with a live countdown
-- Five poster themes: Midnight, Sunrise, Ocean, Bloom, Mono
+- Mix and match the poster design:
+  - **Colors:** Midnight, Sunrise, Ocean, Bloom, Mono
+  - **Layout:** Classic, Centered, Framed
+  - **Graphic:** Sun rings, Clock, Starry, Confetti
 - Download a 1080×1350 PNG, or use your phone's share sheet
 
 ## Privacy

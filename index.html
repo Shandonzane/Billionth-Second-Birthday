@@ -70,8 +70,16 @@
     </label>
     <label class="check"><input id="showDob" type="checkbox"> Print my birth date on the poster</label>
     <fieldset>
-      <legend>Theme</legend>
+      <legend>Colors</legend>
       <div class="themes" id="themes"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Layout</legend>
+      <div class="themes" id="layouts"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Graphic</legend>
+      <div class="themes" id="graphics"></div>
     </fieldset>
     <p class="error" id="error" role="alert"></p>
     <div class="actions">
@@ -107,7 +115,7 @@
 
   const $ = (id) => document.getElementById(id);
   const els = { name: $("name"), date: $("date"), time: $("time"), birthTz: $("birthTz"), sameTz: $("sameTz"), birthTzWrap: $("birthTzWrap"), tzNote: $("tzNote"),
-    showDob: $("showDob"), themes: $("themes"), result: $("result"), canvas: $("poster"), error: $("error"),
+    showDob: $("showDob"), themes: $("themes"), layouts: $("layouts"), graphics: $("graphics"), result: $("result"), canvas: $("poster"), error: $("error"),
     download: $("download"), share: $("share"), form: $("form") };
 
   // ---------- Time zones ----------
@@ -228,79 +236,182 @@
     return size + 2;
   }
 
-  function drawPoster(r) {
-    const t = THEMES[theme];
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = t.bg; ctx.fillRect(0, 0, W, H);
+  // Small seeded random generator so graphics look the same on every redraw.
+  function rng(seed) {
+    let s = seed >>> 0;
+    return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  }
 
-    // Sun-and-rings decoration, top right
-    ctx.save();
-    ctx.lineWidth = 3;
-    for (const [rad, alpha] of [[360, 0.22], [260, 0.38]]) {
-      ctx.globalAlpha = alpha; ctx.strokeStyle = t.accent;
-      ctx.beginPath(); ctx.arc(W + 20, -20, rad, 0, Math.PI * 2); ctx.stroke();
-    }
-    ctx.globalAlpha = 1; ctx.fillStyle = t.accent;
-    ctx.beginPath(); ctx.arc(W + 20, -20, 160, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
+  // ---------- Graphics (drawn behind the text) ----------
+  const GRAPHICS = {
+    rings: { label: "Sun rings", draw(t) {
+      ctx.lineWidth = 3;
+      for (const [rad, alpha] of [[360, 0.22], [260, 0.38]]) {
+        ctx.globalAlpha = alpha; ctx.strokeStyle = t.accent;
+        ctx.beginPath(); ctx.arc(W + 20, -20, rad, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.globalAlpha = 1; ctx.fillStyle = t.accent;
+      ctx.beginPath(); ctx.arc(W + 20, -20, 160, 0, Math.PI * 2); ctx.fill();
+    }},
+    clock: { label: "Clock", draw(t) {
+      // A large dial so its ticks sit mostly in the margins, away from the text.
+      const cx = W / 2, cy = 660, R = 610;
+      ctx.strokeStyle = t.accent;
+      ctx.globalAlpha = 0.12; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, R + 24, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 60; i++) {
+        const a = (i / 60) * Math.PI * 2, major = i % 5 === 0;
+        ctx.globalAlpha = major ? 0.3 : 0.14; ctx.lineWidth = major ? 6 : 3;
+        const r1 = R - (major ? 44 : 22);
+        if (cy - Math.cos(a) * r1 > H - 260) continue; // keep the footer clear
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.sin(a) * r1, cy - Math.cos(a) * r1);
+        ctx.lineTo(cx + Math.sin(a) * R, cy - Math.cos(a) * R);
+        ctx.stroke();
+      }
+    }},
+    stars: { label: "Starry", draw(t) {
+      const rand = rng(7);
+      ctx.fillStyle = t.fg;
+      for (let i = 0; i < 160; i++) {
+        ctx.globalAlpha = 0.12 + rand() * 0.4;
+        ctx.beginPath(); ctx.arc(rand() * W, rand() * H, 1 + rand() * 2.6, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 0.95; ctx.fillStyle = t.accent;
+      for (const [x, y, r] of [[930, 190, 46], [1010, 330, 20], [830, 90, 16], [975, 720, 26], [70, 380, 14]]) {
+        ctx.beginPath();
+        ctx.moveTo(x, y - r);
+        ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r);
+        ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r);
+        ctx.fill();
+      }
+    }},
+    confetti: { label: "Confetti", draw(t) {
+      const rand = rng(42);
+      const colors = [t.accent, t.fg, t.muted];
+      let placed = 0;
+      while (placed < 120) {
+        const x = rand() * W, y = rand() * H;
+        const edge = y < 80 || y > H - 50 || x < 60 || x > W - 60;
+        if (!edge) continue;
+        placed++;
+        ctx.globalAlpha = 0.55 + rand() * 0.4;
+        ctx.fillStyle = colors[Math.floor(rand() * colors.length)];
+        ctx.save(); ctx.translate(x, y); ctx.rotate(rand() * Math.PI);
+        if (rand() < 0.65) ctx.fillRect(-6, -12, 12, 24);
+        else { ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+      }
+    }},
+  };
 
-    ctx.textBaseline = "alphabetic";
-    const maxW = W - PAD * 2;
+  // ---------- Layouts ----------
+  function texts(r) {
     const passed = r && r.billion <= Date.now();
     const name = (els.name.value || "").trim();
-
-    // Eyebrow
-    ctx.fillStyle = t.accent;
-    ctx.font = `600 26px ${FONT}`;
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = "4px";
-    ctx.fillText("A ONCE-IN-A-LIFETIME BIRTHDAY", PAD, PAD + 26);
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = "0px";
-
-    // Lead-in
-    const lead = name ? `${name} ${passed ? "turned" : "is turning"}` : (passed ? "I turned" : "I'm turning");
-    ctx.fillStyle = t.muted;
-    fitFont(lead, 500, 44, maxW);
-    ctx.fillText(lead, PAD, PAD + 100);
-
-    // Big number
-    ctx.fillStyle = t.fg;
-    const bigSize = fitFont("1,000,000,000", 800, 140, maxW);
-    let yPos = 520;
-    ctx.fillText("1,000,000,000", PAD, yPos);
-    ctx.fillStyle = t.accent;
-    fitFont("seconds old", 600, 100, maxW);
-    yPos += Math.round(bigSize * 0.2) + 100;
-    ctx.fillText("seconds old", PAD, yPos);
-
-    // Divider + date
-    yPos += 90;
-    ctx.fillStyle = t.accent; ctx.fillRect(PAD, yPos, 120, 3);
-    const dateLine = r ? fmtDate(r.billion, r.tz) : "Enter your birthday";
-    const timeLine = r ? "at " + fmtTime(r.billion, r.tz) + (r.hasTime ? "" : " (± 12 hours)") : "to see your date";
-    ctx.fillStyle = t.fg;
-    const dSize = fitFont(dateLine, 700, 60, maxW);
-    yPos += 40 + dSize;
-    ctx.fillText(dateLine, PAD, yPos);
-    ctx.fillStyle = t.muted;
-    const tSize = fitFont(timeLine, 500, 42, maxW);
-    yPos += 20 + tSize;
-    ctx.fillText(timeLine, PAD, yPos);
-
-    // Footer stats
-    const footY = H - PAD - 70;
-    ctx.fillStyle = t.line; ctx.fillRect(PAD, footY - 40, maxW, 2);
     const stats = [];
     if (r && els.showDob.checked) stats.push(["BORN", fmtShortDate(r.y, r.mo, r.d)]);
     stats.push(["THAT'S", "11,574 days"]);
     stats.push(["OR ABOUT", "31 yrs, 8 mos"]);
-    const colW = maxW / stats.length;
-    stats.forEach(([k, val], i) => {
-      const x = PAD + i * colW;
+    return {
+      eyebrow: "A ONCE-IN-A-LIFETIME BIRTHDAY",
+      lead: name ? `${name} ${passed ? "turned" : "is turning"}` : (passed ? "I turned" : "I'm turning"),
+      date: r ? fmtDate(r.billion, r.tz) : "Enter your birthday",
+      time: r ? "at " + fmtTime(r.billion, r.tz) + (r.hasTime ? "" : " (± 12 hours)") : "to see your date",
+      stats,
+    };
+  }
+
+  function eyebrow(text, x, y, color) {
+    ctx.fillStyle = color; ctx.font = `600 26px ${FONT}`;
+    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = "4px";
+    ctx.fillText(text, x, y);
+    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = "0px";
+  }
+
+  function stats(list, left, width, y, centered, t) {
+    const colW = width / list.length;
+    list.forEach(([k, val], i) => {
+      const x = centered ? left + colW * i + colW / 2 : left + i * colW;
       ctx.fillStyle = t.muted; ctx.font = `600 20px ${FONT}`;
-      ctx.fillText(k, x, footY);
+      ctx.fillText(k, x, y);
       ctx.fillStyle = t.fg; fitFont(val, 500, 32, colW - 24);
-      ctx.fillText(val, x, footY + 46);
+      ctx.fillText(val, x, y + 46);
     });
+  }
+
+  // The big number and "seconds old", starting at baseline y. Returns the baseline of "seconds old".
+  function bigNumber(x, y, maxW, t) {
+    ctx.fillStyle = t.fg;
+    const size = fitFont("1,000,000,000", 800, 140, maxW);
+    ctx.fillText("1,000,000,000", x, y);
+    ctx.fillStyle = t.accent;
+    fitFont("seconds old", 600, 100, maxW);
+    const y2 = y + Math.round(size * 0.2) + 100;
+    ctx.fillText("seconds old", x, y2);
+    return y2;
+  }
+
+  const LAYOUTS = {
+    classic: { label: "Classic", draw(t, x) {
+      const maxW = W - PAD * 2;
+      ctx.textAlign = "left";
+      eyebrow(x.eyebrow, PAD, PAD + 26, t.accent);
+      ctx.fillStyle = t.muted; fitFont(x.lead, 500, 44, maxW); ctx.fillText(x.lead, PAD, PAD + 100);
+      let y = bigNumber(PAD, 520, maxW, t) + 90;
+      ctx.fillStyle = t.accent; ctx.fillRect(PAD, y, 120, 3);
+      ctx.fillStyle = t.fg; y += 40 + fitFont(x.date, 700, 60, maxW); ctx.fillText(x.date, PAD, y);
+      ctx.fillStyle = t.muted; y += 20 + fitFont(x.time, 500, 42, maxW); ctx.fillText(x.time, PAD, y);
+      const footY = H - PAD - 70;
+      ctx.fillStyle = t.line; ctx.fillRect(PAD, footY - 40, maxW, 2);
+      stats(x.stats, PAD, maxW, footY, false, t);
+    }},
+    centered: { label: "Centered", draw(t, x) {
+      const maxW = W - PAD * 2, cx = W / 2;
+      ctx.textAlign = "center";
+      eyebrow(x.eyebrow, cx, 200, t.accent);
+      ctx.fillStyle = t.muted; fitFont(x.lead, 500, 48, maxW); ctx.fillText(x.lead, cx, 280);
+      let y = bigNumber(cx, 560, maxW, t) + 90;
+      ctx.fillStyle = t.accent; ctx.fillRect(cx - 60, y, 120, 3);
+      ctx.fillStyle = t.fg; y += 40 + fitFont(x.date, 700, 60, maxW); ctx.fillText(x.date, cx, y);
+      ctx.fillStyle = t.muted; y += 20 + fitFont(x.time, 500, 42, maxW); ctx.fillText(x.time, cx, y);
+      const footY = H - PAD - 70;
+      ctx.fillStyle = t.line; ctx.fillRect(PAD, footY - 40, maxW, 2);
+      stats(x.stats, PAD, maxW, footY, true, t);
+    }},
+    framed: { label: "Framed", draw(t, x) {
+      const inset = 48, cx = W / 2, maxW = W - 2 * (inset + 72);
+      ctx.strokeStyle = t.accent; ctx.lineWidth = 4;
+      ctx.strokeRect(inset, inset, W - 2 * inset, H - 2 * inset);
+      ctx.globalAlpha = 0.5; ctx.lineWidth = 1.5;
+      ctx.strokeRect(inset + 14, inset + 14, W - 2 * (inset + 14), H - 2 * (inset + 14));
+      ctx.globalAlpha = 1;
+      ctx.textAlign = "center";
+      eyebrow(x.eyebrow, cx, 190, t.accent);
+      ctx.fillStyle = t.muted; fitFont(x.lead, 500, 48, maxW); ctx.fillText(x.lead, cx, 270);
+      bigNumber(cx, 520, maxW, t);
+      // Date band
+      const bandTop = 760, bandH = 230;
+      ctx.fillStyle = t.accent; ctx.fillRect(inset + 14, bandTop, W - 2 * (inset + 14), bandH);
+      ctx.fillStyle = t.bg;
+      fitFont(x.date, 700, 60, maxW); ctx.fillText(x.date, cx, bandTop + 105);
+      ctx.globalAlpha = 0.85; fitFont(x.time, 500, 42, maxW); ctx.fillText(x.time, cx, bandTop + 175);
+      ctx.globalAlpha = 1;
+      stats(x.stats, inset + 40, W - 2 * (inset + 40), 1120, true, t);
+    }},
+  };
+
+  let layout = "classic", graphic = "rings";
+
+  function drawPoster(r) {
+    const t = THEMES[theme];
+    ctx.save();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = t.bg; ctx.fillRect(0, 0, W, H);
+    ctx.save(); GRAPHICS[graphic].draw(t); ctx.restore();
+    ctx.globalAlpha = 1; ctx.textBaseline = "alphabetic";
+    LAYOUTS[layout].draw(t, texts(r));
+    ctx.restore();
   }
 
   // ---------- UI ----------
@@ -327,22 +438,31 @@
     els.result.replaceChildren(strong, p);
   }
 
-  for (const [key, t] of Object.entries(THEMES)) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.setAttribute("aria-pressed", String(key === theme));
+  // One row of pill buttons per choice: colors, layout, graphic.
+  function picker(container, options, getCurrent, setCurrent, swatch) {
+    for (const [key, opt] of Object.entries(options)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(key === getCurrent()));
+      if (swatch) b.append(swatch(opt));
+      b.append(document.createTextNode(opt.label));
+      b.addEventListener("click", () => {
+        setCurrent(key);
+        for (const other of container.children) other.setAttribute("aria-pressed", String(other === b));
+        drawPoster(current);
+      });
+      container.appendChild(b);
+    }
+  }
+  picker(els.themes, THEMES, () => theme, (k) => { theme = k; }, (t) => {
     const sw = document.createElement("span");
     sw.className = "swatch";
     sw.style.background = `linear-gradient(135deg, ${t.bg} 50%, ${t.accent} 50%)`;
     sw.style.border = "1px solid rgba(255,255,255,.4)";
-    b.append(sw, document.createTextNode(t.label));
-    b.addEventListener("click", () => {
-      theme = key;
-      for (const other of els.themes.children) other.setAttribute("aria-pressed", String(other === b));
-      drawPoster(current);
-    });
-    els.themes.appendChild(b);
-  }
+    return sw;
+  });
+  picker(els.layouts, LAYOUTS, () => layout, (k) => { layout = k; });
+  picker(els.graphics, GRAPHICS, () => graphic, (k) => { graphic = k; });
 
   els.form.addEventListener("submit", (e) => e.preventDefault()); // never put the birthday in the URL
   for (const el of [els.name, els.date, els.time, els.birthTz, els.sameTz, els.showDob]) {
